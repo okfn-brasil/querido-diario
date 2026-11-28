@@ -1,5 +1,6 @@
 import datetime as dt
 from pathlib import Path
+from urllib.parse import urlparse
 
 import boto3
 import filetype
@@ -207,6 +208,10 @@ class QueridoDiarioFilesPipeline(FilesPipeline):
 
     DEFAULT_FILES_REQUESTS_FIELD = "file_requests"
 
+    # How an HTML page starts. Used to spot error, login or block pages
+    # received in place of a PDF file (see #1483).
+    HTML_START_SIGNATURES = (b"<!doctype html", b"<html", b"<head", b"<body")
+
     def __init__(self, *args, crawler, **kwargs):
         super().__init__(*args, crawler=crawler, **kwargs)
 
@@ -277,6 +282,23 @@ class QueridoDiarioFilesPipeline(FilesPipeline):
                 self._copy_to_secondary_bucket(file_path, response.body, info.spider)
 
         return result
+
+    def _is_html_instead_of_pdf(self, request, response):
+        """Return True when a PDF was expected but an HTML page was received.
+
+        Only this contradiction is rejected: HTML files that were not announced
+        as PDF, by URL or Content-Type, may be legitimate gazettes and are kept.
+        """
+        content_type = response.headers.get("Content-Type", b"")
+        expects_pdf = (
+            Path(urlparse(request.url).path).suffix.lower() == ".pdf"
+            or content_type.split(b";")[0].strip().lower() == b"application/pdf"
+        )
+        if not expects_pdf:
+            return False
+
+        body_start = response.body[:1024].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+        return body_start.startswith(self.HTML_START_SIGNATURES)
 
     def get_media_requests(self, item, info):
         """Makes requests from urls and/or lets through ready requests."""
