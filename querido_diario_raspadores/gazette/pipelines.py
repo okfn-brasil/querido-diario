@@ -204,6 +204,7 @@ class QueridoDiarioFilesPipeline(FilesPipeline):
         - adds the file_requests item field to download files from request instances
         - allows a download_file_headers spider attribute to modify file_urls requests
         - saves files to two S3 buckets (primary and secondary)
+        - rejects HTML pages received where a PDF was expected
     """
 
     DEFAULT_FILES_REQUESTS_FIELD = "file_requests"
