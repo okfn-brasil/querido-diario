@@ -1,5 +1,6 @@
 import datetime as dt
 from pathlib import Path
+from urllib.parse import urlparse
 
 import boto3
 import filetype
@@ -8,7 +9,7 @@ from itemadapter import ItemAdapter
 from scrapy.exceptions import DropItem
 from scrapy.http import Request
 from scrapy.http.request import NO_CALLBACK
-from scrapy.pipelines.files import FilesPipeline
+from scrapy.pipelines.files import FileException, FilesPipeline
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
@@ -203,9 +204,14 @@ class QueridoDiarioFilesPipeline(FilesPipeline):
         - adds the file_requests item field to download files from request instances
         - allows a download_file_headers spider attribute to modify file_urls requests
         - saves files to two S3 buckets (primary and secondary)
+        - rejects HTML pages received where a PDF was expected
     """
 
     DEFAULT_FILES_REQUESTS_FIELD = "file_requests"
+
+    # How an HTML page starts. Used to spot error, login or block pages
+    # received in place of a PDF file (see #1483).
+    HTML_START_SIGNATURES = (b"<!doctype html", b"<html", b"<head", b"<body")
 
     def __init__(self, *args, crawler, **kwargs):
         super().__init__(*args, crawler=crawler, **kwargs)
@@ -267,7 +273,21 @@ class QueridoDiarioFilesPipeline(FilesPipeline):
             )
 
     def file_downloaded(self, response, request, info, *, item=None):
-        """Override to copy file to secondary bucket after download."""
+        """Override to reject HTML received instead of a PDF before storing
+        the file, and to copy file to secondary bucket after download."""
+        if self._is_html_instead_of_pdf(request, response):
+            self.crawler.stats.inc_value("file_validation/html_instead_of_pdf")
+            info.spider.logger.warning(
+                "Discarding HTML received instead of the expected PDF from %s "
+                "(Content-Type: %s, %d bytes)",
+                request.url,
+                response.headers.get("Content-Type", b"").decode(errors="replace"),
+                len(response.body),
+            )
+            # Same exception Scrapy raises for empty files: the file is not
+            # stored and is left out of item["files"].
+            raise FileException("html-instead-of-pdf")
+
         result = super().file_downloaded(response, request, info, item=item)
 
         # Copy to secondary bucket if configured
@@ -277,6 +297,23 @@ class QueridoDiarioFilesPipeline(FilesPipeline):
                 self._copy_to_secondary_bucket(file_path, response.body, info.spider)
 
         return result
+
+    def _is_html_instead_of_pdf(self, request, response):
+        """Return True when a PDF was expected but an HTML page was received.
+
+        Only this contradiction is rejected: HTML files that were not announced
+        as PDF, by URL or Content-Type, may be legitimate gazettes and are kept.
+        """
+        content_type = response.headers.get("Content-Type", b"")
+        expects_pdf = (
+            Path(urlparse(request.url).path).suffix.lower() == ".pdf"
+            or content_type.split(b";")[0].strip().lower() == b"application/pdf"
+        )
+        if not expects_pdf:
+            return False
+
+        body_start = response.body[:1024].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+        return body_start.startswith(self.HTML_START_SIGNATURES)
 
     def get_media_requests(self, item, info):
         """Makes requests from urls and/or lets through ready requests."""
