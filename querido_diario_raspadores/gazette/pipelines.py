@@ -9,7 +9,7 @@ from itemadapter import ItemAdapter
 from scrapy.exceptions import DropItem
 from scrapy.http import Request
 from scrapy.http.request import NO_CALLBACK
-from scrapy.pipelines.files import FilesPipeline
+from scrapy.pipelines.files import FileException, FilesPipeline
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
@@ -272,7 +272,21 @@ class QueridoDiarioFilesPipeline(FilesPipeline):
             )
 
     def file_downloaded(self, response, request, info, *, item=None):
-        """Override to copy file to secondary bucket after download."""
+        """Override to reject HTML received instead of a PDF before storing
+        the file, and to copy file to secondary bucket after download."""
+        if self._is_html_instead_of_pdf(request, response):
+            self.crawler.stats.inc_value("file_validation/html_instead_of_pdf")
+            info.spider.logger.warning(
+                "Discarding HTML received instead of the expected PDF from %s "
+                "(Content-Type: %s, %d bytes)",
+                request.url,
+                response.headers.get("Content-Type", b"").decode(errors="replace"),
+                len(response.body),
+            )
+            # Same exception Scrapy raises for empty files: the file is not
+            # stored and is left out of item["files"].
+            raise FileException("html-instead-of-pdf")
+
         result = super().file_downloaded(response, request, info, item=item)
 
         # Copy to secondary bucket if configured
