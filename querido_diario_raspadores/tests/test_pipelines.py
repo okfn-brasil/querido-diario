@@ -4,6 +4,8 @@ from types import SimpleNamespace
 import pytest
 from scrapy import Request, Spider
 from scrapy.exceptions import DropItem
+from scrapy.http import Response
+from scrapy.pipelines.files import FileException, FilesPipeline
 from scrapy.utils.reactor import install_reactor
 from scrapy.utils.test import get_crawler
 
@@ -14,6 +16,7 @@ from gazette.pipelines import (
     QueridoDiarioFilesPipeline,
     SQLDatabasePipeline,
 )
+from gazette.spiders.sp.sp_sao_jose_dos_campos import SpSaoJoseDosCamposSpider
 
 
 def test_date_filtering_pipeline_uses_spider_from_crawler():
@@ -57,6 +60,46 @@ def test_database_pipeline_is_noop_without_database_configuration():
     pipeline.open_spider()
 
     assert pipeline.process_item(item) is item
+
+
+@pytest.mark.parametrize(
+    ("spider", "body", "accepted"),
+    [
+        (
+            SpSaoJoseDosCamposSpider(),
+            b"<!DOCTYPE html><title>Diario Oficial</title>",
+            False,
+        ),
+        (SpSaoJoseDosCamposSpider(), b"%PDF-1.5\n", True),
+        (
+            Spider(name="html_gazettes"),
+            b"<html><body>Diario Oficial</body></html>",
+            True,
+        ),
+    ],
+)
+def test_pdf_validation_is_only_enabled_for_sao_jose_dos_campos(
+    spider, body, accepted, monkeypatch
+):
+    pipeline = object.__new__(QueridoDiarioFilesPipeline)
+    pipeline.s3_client = None
+    request = Request("https://example.com/edition")
+    response = Response(request.url, body=body)
+    saved = []
+
+    def save_file(self, response, request, info, *, item=None):
+        saved.append(response.body)
+        return "edition"
+
+    monkeypatch.setattr(FilesPipeline, "file_downloaded", save_file)
+    info = SimpleNamespace(spider=spider)
+    if accepted:
+        assert pipeline.file_downloaded(response, request, info) == "edition"
+        assert saved == [body]
+    else:
+        with pytest.raises(FileException, match="Expected a PDF"):
+            pipeline.file_downloaded(response, request, info)
+        assert saved == []
 
 
 def test_files_pipeline_can_be_created_from_crawler(tmp_path):
