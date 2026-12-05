@@ -8,7 +8,7 @@ from itemadapter import ItemAdapter
 from scrapy.exceptions import DropItem
 from scrapy.http import Request
 from scrapy.http.request import NO_CALLBACK
-from scrapy.pipelines.files import FilesPipeline
+from scrapy.pipelines.files import FileException, FilesPipeline
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
@@ -267,7 +267,11 @@ class QueridoDiarioFilesPipeline(FilesPipeline):
             )
 
     def file_downloaded(self, response, request, info, *, item=None):
-        """Override to copy file to secondary bucket after download."""
+        """Validate and save the download, then copy it to the secondary bucket."""
+        if getattr(info.spider, "require_pdf_downloads", False):
+            if not response.body.startswith(b"%PDF-"):
+                raise FileException("Expected a PDF download")
+
         result = super().file_downloaded(response, request, info, item=item)
 
         # Copy to secondary bucket if configured
