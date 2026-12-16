@@ -14,11 +14,12 @@ class PaParauapebasSpider(BaseGazetteSpider):
 
     BASE_URL = "https://diario.parauapebas.pa.gov.br/api"
     PAGE_SIZE = 100
+    EXTRA_EDITION_TYPE = 1
 
     async def start(self):
-        yield self.list_request(page=1)
+        yield self.editions_page_request(page=1)
 
-    def list_request(self, page):
+    def editions_page_request(self, page):
         return Request(
             f"{self.BASE_URL}/GerenciamentoPdfs/listar-pdfs?pagina={page}"
             f"&tamanhoPagina={self.PAGE_SIZE}&status=Publicada",
@@ -26,23 +27,25 @@ class PaParauapebasSpider(BaseGazetteSpider):
         )
 
     def parse(self, response, page):
-        data = response.json()
+        editions_page = response.json()
 
-        # A API lista as edições da mais recente para a mais antiga
-        for item in data["itens"]:
-            gazette_date = datetime.fromisoformat(item["dataPublicacao"]).date()
+        # Editions are listed from the newest to the oldest, so the first one
+        # older than start_date means there is nothing left to collect
+        for edition in editions_page["itens"]:
+            gazette_date = datetime.fromisoformat(edition["dataPublicacao"]).date()
             if gazette_date > self.end_date:
                 continue
             if gazette_date < self.start_date:
                 return
 
+            edition_number = str(edition["id"])
             yield Gazette(
                 date=gazette_date,
-                edition_number=str(item["id"]),
-                is_extra_edition=item["tipo"] == 1,
-                file_urls=[f"{self.BASE_URL}/Publicacoes/{item['id']}/pdf-final"],
+                edition_number=edition_number,
+                is_extra_edition=edition["tipo"] == self.EXTRA_EDITION_TYPE,
+                file_urls=[f"{self.BASE_URL}/Publicacoes/{edition_number}/pdf-final"],
                 power="executive_legislative",
             )
 
-        if page < data["totalPaginas"]:
-            yield self.list_request(page + 1)
+        if page < editions_page["totalPaginas"]:
+            yield self.editions_page_request(page + 1)
