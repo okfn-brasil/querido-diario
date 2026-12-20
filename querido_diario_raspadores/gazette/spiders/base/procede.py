@@ -1,5 +1,6 @@
 import re
 from datetime import datetime
+from urllib.parse import urlsplit, urlunsplit
 
 import scrapy
 from scrapy.exceptions import NotConfigured
@@ -24,6 +25,10 @@ class BaseProcedeSpider(BaseGazetteSpider):
 
     allowed_domains = ["procede.org", "procedebahia.com.br", "procede.api.br"]
     BASE_URL = "https://procede.org/ba/{city_slug}/diarios&tipo=dom&pg={page}"
+    # The edition table still links PDFs on the old www.procedebahia.com.br host,
+    # which redirects to procede.org and answers 404. The files are served by
+    # procede.api.br under the same path.
+    FILES_HOST = "procede.api.br"
 
     def __init__(self, *args, **kwargs):
         if not hasattr(self, "city_slug"):
@@ -61,7 +66,7 @@ class BaseProcedeSpider(BaseGazetteSpider):
             yield Gazette(
                 date=gazette_date,
                 edition_number=edition_number or "",
-                file_urls=[response.urljoin(pdf_href.strip().replace(" ", "%20"))],
+                file_urls=[self._file_url(response.urljoin(pdf_href.strip()))],
                 is_extra_edition=False,
                 power="executive",
             )
@@ -70,3 +75,7 @@ class BaseProcedeSpider(BaseGazetteSpider):
         # a page has no editions or reaches editions older than start_date.
         if rows and not reached_start:
             yield self._page_request(page + 1)
+
+    def _file_url(self, url):
+        parts = urlsplit(url.replace(" ", "%20"))
+        return urlunsplit(("https", self.FILES_HOST, parts.path, parts.query, ""))
