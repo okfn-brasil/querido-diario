@@ -23,7 +23,14 @@ class BaseProcedePortalSpider(BaseGazetteSpider):
     so city spiders should set ``start_date`` to the first date the portal covers.
     """
 
-    custom_settings = {"DOWNLOAD_FAIL_ON_DATALOSS": False}
+    # The PDF gateway (procede.api.br/pdfGateway) answers 429 when files are
+    # requested in parallel, so download them one at a time, with a pause.
+    custom_settings = {
+        "DOWNLOAD_FAIL_ON_DATALOSS": False,
+        "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
+        "DOWNLOAD_DELAY": 2,
+        "RETRY_TIMES": 5,
+    }
 
     def __init__(self, *args, **kwargs):
         if not hasattr(self, "base_url"):
