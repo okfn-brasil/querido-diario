@@ -16,6 +16,15 @@ class RjBarraMansaSpider(BaseGazetteSpider):
     start_urls = ["https://portaltransparencia.barramansa.rj.gov.br/boletim-oficial/"]
     start_date = date(2017, 1, 3)
 
+    # The site's download plugin (WordPress Download Manager) allows only one
+    # download per IP at a time. A parallel download gets an HTML page saying
+    # "Outra transferência está em andamento a partir do seu IP" instead of
+    # the PDF, and that page was saved as the gazette (see #1529).
+    custom_settings = {
+        "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
+        "DOWNLOAD_DELAY": 1,
+    }
+
     async def start(self):
         for year in yearly_sequence(self.start_date, self.end_date):
             if year == datetime.today().year:
