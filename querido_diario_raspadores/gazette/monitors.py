@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from spidermon import Monitor, MonitorSuite, monitors
 from spidermon.contrib.actions.discord import SendDiscordMessage
@@ -9,6 +9,9 @@ from spidermon.contrib.scrapy.monitors import (
 )
 
 from gazette.utils.api_client import api_client_from_settings
+
+# Early enough to include every execution recorded by the API
+OLDEST_JOB_STATS_DATE = date(1970, 1, 1)
 
 
 @monitors.name("Requests/Items Ratio")
@@ -62,6 +65,18 @@ class ComparisonBetweenSpiderExecutionsMonitor(Monitor):
                 )
                 + n_scraped_items
             )
+
+            if extracted_in_period == 0 and not job_stats:
+                # Without executions in the period, check if the spider has ever
+                # been executed. In its first execution there is no history to
+                # compare with, so an alert would be a false alarm.
+                previous_job_stats = client.get_job_stats(
+                    spider_name=self.data.spider.name,
+                    since_date=OLDEST_JOB_STATS_DATE,
+                )
+                if not previous_job_stats:
+                    self.skipTest("First execution of the spider. Monitor skipped.")
+
             self.assertNotEqual(
                 extracted_in_period,
                 0,
