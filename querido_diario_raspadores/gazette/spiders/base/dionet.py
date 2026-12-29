@@ -13,11 +13,13 @@ class BaseDionetSpider(BaseGazetteSpider):
     Base Spider for all cities using IONEWS' DIONET product
 
     In addition to the normal spider attributes, for this base spider
-    one other class attributes may be necessary:
+    two other class attributes may be necessary:
         - url_subtheme
+        - power
     """
 
     url_subtheme = ""
+    power = "executive"
 
     def __init__(self, *args, **kwargs):
         if not hasattr(self, "BASE_URL"):
@@ -52,5 +54,5 @@ class BaseDionetSpider(BaseGazetteSpider):
                 file_urls=[gazette_url],
                 is_extra_edition=is_extra_edition,
                 edition_number=edition_number,
-                power="executive",
+                power=self.power,
             )
