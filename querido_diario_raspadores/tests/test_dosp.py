@@ -66,7 +66,13 @@ PORTAL_HTML = """
 </article>
 <article class="cartao edicao">
   <h3><a href="https://dosp.com.br/diario/sp/dourado/2026-12-17/ed-1906-922587-6e774ef9b841.pdf">Diário Eletrônico nº 1906</a></h3>
+  <p><span class="oculto">17/12/2026, </span>Quinta-feira</p>
   <a class="botao cheio" href="https://dosp.com.br/diario/sp/dourado/2026-12-17/ed-1906-922587-6e774ef9b841.pdf">Abrir PDF</a>
+</article>
+<article class="cartao edicao">
+  <h3><a href="https://dosp.com.br/exibe_do.php?i=ODk1MDYz">Diário Eletrônico nº 1869</a></h3>
+  <p><span class="oculto">16/10/2026, </span>Sexta-feira</p>
+  <a class="botao cheio" href="https://dosp.com.br/exibe_do.php?i=ODk1MDYz">Abrir PDF<span class="oculto"> de Diário Eletrônico nº 1869, 16/10/2026</span></a>
 </article>
 <nav class="paginas">
   <a rel="next" href="/example?p=2#edicoes">Próxima</a>
@@ -96,20 +102,27 @@ def test_parse_requests_filtered_portal_listing():
 
 
 def test_parse_portal_extracts_featured_and_extra_editions():
-    spider = DospSpiderForTest(start="2026-12-17", end="2026-12-21")
+    spider = DospSpiderForTest(start="2026-10-16", end="2026-12-21")
     response = make_portal_response(
         "https://www.imprensaoficialmunicipal.com.br/example"
-        "?de=2026-12-17&ate=2026-12-21"
+        "?de=2026-10-16&ate=2026-12-21"
     )
 
     results = list(spider.parse_portal(response))
     gazettes = [item for item in results if not isinstance(item, Request)]
     requests = [item for item in results if isinstance(item, Request)]
 
-    assert [item["edition_number"] for item in gazettes] == ["1908", "1906A", "1906"]
+    assert [item["edition_number"] for item in gazettes] == [
+        "1908",
+        "1906A",
+        "1906",
+        "1869",
+    ]
     assert gazettes[1]["is_extra_edition"] is True
     assert gazettes[2]["is_extra_edition"] is False
+    assert gazettes[3]["date"] == date(2026, 10, 16)
+    assert gazettes[3]["file_urls"] == ["https://dosp.com.br/exibe_do.php?i=ODk1MDYz"]
     next_query = parse_qs(urlparse(requests[0].url).query)
     assert next_query["p"] == ["2"]
-    assert next_query["de"] == ["2026-12-17"]
+    assert next_query["de"] == ["2026-10-16"]
     assert next_query["ate"] == ["2026-12-21"]

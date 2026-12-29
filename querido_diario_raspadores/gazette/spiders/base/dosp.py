@@ -12,6 +12,7 @@ from gazette.spiders.base import BaseGazetteSpider
 
 PORTAL_EDITION_RE = re.compile(r"n[ºo°]\s*([0-9]+[A-Za-z]*)", re.IGNORECASE)
 PORTAL_DATE_RE = re.compile(r"/(\d{4}-\d{2}-\d{2})/")
+PORTAL_BR_DATE_RE = re.compile(r"(\d{2}/\d{2}/\d{4})")
 LEGACY_API_RE = re.compile(r"urlapi\+'.js/(\d*)/'\+idsecao\+'")
 
 
@@ -104,9 +105,9 @@ class BaseDospSpider(BaseGazetteSpider):
         if not file_url or not title:
             return None
 
-        date_match = PORTAL_DATE_RE.search(file_url)
+        gazette_date = self.portal_gazette_date(block, file_url)
         edition_match = PORTAL_EDITION_RE.search(title)
-        if not date_match or not edition_match:
+        if not gazette_date or not edition_match:
             return None
 
         edition_number = edition_match.group(1)
@@ -116,12 +117,23 @@ class BaseDospSpider(BaseGazetteSpider):
         )
 
         return Gazette(
-            date=datetime.strptime(date_match.group(1), "%Y-%m-%d").date(),
+            date=gazette_date,
             edition_number=edition_number,
             file_urls=[file_url],
             is_extra_edition=is_extra,
             power="executive",
         )
+
+    def portal_gazette_date(self, block, file_url):
+        hidden_text = " ".join(block.css("span.oculto::text, p::text").getall())
+        br_date = PORTAL_BR_DATE_RE.search(hidden_text)
+        if br_date:
+            return datetime.strptime(br_date.group(1), "%d/%m/%Y").date()
+
+        iso_date = PORTAL_DATE_RE.search(file_url)
+        if iso_date:
+            return datetime.strptime(iso_date.group(1), "%Y-%m-%d").date()
+        return None
 
     def is_portal_layout(self, response):
         return bool(
