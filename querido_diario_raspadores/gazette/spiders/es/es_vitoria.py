@@ -5,7 +5,7 @@ from scrapy import FormRequest, Request
 
 from gazette.items import Gazette
 from gazette.spiders.base import BaseGazetteSpider
-from gazette.utils.dates import monthly_sequence, yearly_sequence
+from gazette.utils.dates import monthly_sequence
 
 
 class EsVitoriaSpider(BaseGazetteSpider):
@@ -24,44 +24,50 @@ class EsVitoriaSpider(BaseGazetteSpider):
     FORM_PARAM_PAGINATION = "ctl00$conteudo$ucPesquisarDiarioOficial$grdArquivos"
 
     async def start(self):
-        yield Request(
-            "https://diariooficial.vitoria.es.gov.br/",
-            callback=self.make_year_request,
-        )
-
-    def make_year_request(self, response):
-        for year in yearly_sequence(self.start_date, self.end_date):
-            formdata = {
-                self.FORM_PARAM_YEAR: str(year),
-                "__EVENTTARGET": self.FORM_PARAM_YEAR,
-                "__EVENTARGUMENT": "",
-            }
-
-            yield FormRequest.from_response(
-                response,
-                formdata=formdata,
-                callback=self.make_month_request,
-                # We are isolating cookiejar in (year, month) combination
-                # to avoid interference between concurrent requests
-                meta={"cookiejar": (year)},
+        # O site guarda na sessão a lista que está sendo paginada. Ela é criada ao
+        # abrir a página ou ao trocar o mês, e a página já abre no mês atual. Numa
+        # sessão que não abriu a página, escolher o mês atual não troca nada, e a
+        # segunda página da lista volta vazia, sem erro. Por isso cada mês abre a
+        # página na própria sessão (cookiejar).
+        # Meses do mesmo ano fazem pedidos iguais em sessões diferentes, e o filtro
+        # de duplicadas os descartaria. Daí o dont_filter.
+        for month_date in monthly_sequence(self.start_date, self.end_date):
+            yield Request(
+                "https://diariooficial.vitoria.es.gov.br/",
+                callback=self.make_year_request,
+                cb_kwargs={"month_date": month_date},
+                meta={"cookiejar": (month_date.year, month_date.month)},
+                dont_filter=True,
             )
 
-    def make_month_request(self, response):
-        year = response.meta.get("cookiejar")
+    def make_year_request(self, response, month_date):
+        formdata = {
+            self.FORM_PARAM_YEAR: str(month_date.year),
+            "__EVENTTARGET": self.FORM_PARAM_YEAR,
+            "__EVENTARGUMENT": "",
+        }
 
-        for month_date in monthly_sequence(self.start_date, self.end_date):
-            if year == month_date.year:
-                formdata = {
-                    self.FORM_PARAM_MONTH: str(month_date.month),
-                    "__EVENTTARGET": self.FORM_PARAM_MONTH,
-                }
+        yield FormRequest.from_response(
+            response,
+            formdata=formdata,
+            callback=self.make_month_request,
+            cb_kwargs={"month_date": month_date},
+            meta={"cookiejar": response.meta.get("cookiejar")},
+            dont_filter=True,
+        )
 
-                yield FormRequest.from_response(
-                    response,
-                    formdata=formdata,
-                    callback=self.parse_editions_list,
-                    meta={"cookiejar": (month_date.year, month_date.month)},
-                )
+    def make_month_request(self, response, month_date):
+        formdata = {
+            self.FORM_PARAM_MONTH: str(month_date.month),
+            "__EVENTTARGET": self.FORM_PARAM_MONTH,
+        }
+
+        yield FormRequest.from_response(
+            response,
+            formdata=formdata,
+            callback=self.parse_editions_list,
+            meta={"cookiejar": response.meta.get("cookiejar")},
+        )
 
     def parse_editions_list(self, response, current_page=1):
         for row in response.xpath("//tbody//td/a[1]"):
