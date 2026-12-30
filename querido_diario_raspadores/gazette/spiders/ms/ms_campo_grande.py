@@ -50,9 +50,7 @@ class MsCampoGrandeSpider(BaseGazetteSpider):
 
         if start == 0:
             total_items = int(data_json["recordsTotal"])
-            total_pages = total_items // 10  # We receive 10 results per request
-
-            for page in range(total_pages):
-                new_start = page * 10
+            # We receive 10 results per request and already have the first page
+            for new_start in range(10, total_items, 10):
                 page_url = add_or_replace_parameter(response.url, "start", new_start)
                 yield Request(page_url, cb_kwargs={"start": new_start})
